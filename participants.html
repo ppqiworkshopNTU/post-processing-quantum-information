@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Participants · PPQI 2027 · Post-processing quantum information</title>
+<meta name="description" content="Who is coming to the post-processing quantum information working week at NTU Singapore, and on which days.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/config.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<div id="site-header"></div>
+
+<header class="page-head">
+  <div class="wrap">
+    <div class="eyebrow">PPQI 2027 · 1–5 March 2027 · Nanyang Technological University, Singapore</div>
+    <h1>Participants</h1>
+    <p class="sub">This list updates automatically when someone registers. Only people who agreed to be listed are shown.</p>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <h2>People expected each day</h2>
+    <div class="daycounts" id="dayCounts" aria-label="People expected each day"></div>
+    <div class="controls">
+      <input id="q" type="search" placeholder="Filter by name, affiliation or interest…" aria-label="Filter participants">
+      <div class="pills" id="statusFilter" role="group" aria-label="Filter by status">
+        <button type="button" data-s="all" aria-pressed="true">All</button>
+        <button type="button" data-s="confirmed" aria-pressed="false">Confirmed</button>
+        <button type="button" data-s="registered" aria-pressed="false">Registered</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Participant</th><th>Affiliation</th><th>Days</th><th class="hide-sm">Research interests</th><th>Status</th></tr></thead>
+      <tbody id="plist"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+    </table>
+    </div>
+    <p class="note" id="pnote"></p>
+    <p class="next"><a href="register.html">Not on the list yet? Register →</a></p>
+  </div>
+</section>
+</main>
+
+<div id="site-footer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
