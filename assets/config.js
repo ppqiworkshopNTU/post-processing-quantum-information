@@ -5,11 +5,11 @@
    ===================================================================== */
 window.CONFIG = {
   // Registration form link (Google Form: Send → link icon → copy). Leave "" until the form exists.
-  registrationUrl: "https://docs.google.com/forms/d/e/1FAIpQLSczzOkbIuKBQmzfnjTPKc5YeRUG50DqviWOHU34SECoCWV9Fg/viewform?usp=dialog",
+  registrationUrl: https://docs.google.com/forms/d/e/1FAIpQLSczzOkbIuKBQmzfnjTPKc5YeRUG50DqviWOHU34SECoCWV9Fg/viewform?usp=dialog,
 
   // Participant feed: the Apps Script web-app URL ending in /exec (see README). Leave "" for now.
-  participantsFeedUrl: "https://script.google.com/macros/s/AKfycbyRHdkfEhywRvU79AMw_DtzWHzVwkBB-25j7wB3bHXLDJoZ-S0Y87VPteaNfD7Kwo9zig/exec
-",
+  participantsFeedUrl: https://script.google.com/macros/s/AKfycbyRHdkfEhywRvU79AMw_DtzWHzVwkBB-25j7wB3bHXLDJoZ-S0Y87VPteaNfD7Kwo9zig/exec
+,
 
   contactEmail: "post-processing-quantum-information-GROUP@e.ntu.edu.sg",
 
