@@ -174,11 +174,13 @@
     return rows.slice(1).map(r => ({ name: get(r, c.name), affiliation: get(r, c.affiliation), days: get(r, c.days),
                                      interests: get(r, c.interests), status: get(r, c.status) }));
   }
+  /* Feed: { participants: [publicly listed], total: all approved incl. private, dayCounts: {day: n} } (an array also works) */
   function parseFeed(text) {
     const t = String(text || "").trim();
-    if (!t) return [];
+    if (!t) return { list: [], total: null, dayCounts: null };
     const d = JSON.parse(t);
-    return Array.isArray(d) ? d : (d && d.participants) || [];
+    if (Array.isArray(d)) return { list: d, total: null, dayCounts: null };
+    return { list: (d && d.participants) || [], total: d && typeof d.total === "number" ? d.total : null, dayCounts: (d && d.dayCounts) || null };
   }
   const splitDays = s => clean(s).split(/\s*[,;]\s*/).filter(Boolean);
   const hasDay = (p, label) => splitDays(p.days).some(d => d.slice(0, 3).toLowerCase() === label.slice(0, 3).toLowerCase());
@@ -197,9 +199,26 @@
     catch (e) { return null; }
   }
   async function loadRegistrations() {   // live feed
-    if (!CONFIG.participantsFeedUrl) return { list: [], state: "off" };
-    try { return { list: parseFeed(await fetchWithTimeout(CONFIG.participantsFeedUrl)).map(normalise).filter(p => p.name), state: "ok" }; }
-    catch (e) { return { list: [], state: "error" }; }
+    if (!CONFIG.participantsFeedUrl) return { list: [], total: 0, dayCounts: null, state: "off" };
+    try {
+      const f = parseFeed(await fetchWithTimeout(CONFIG.participantsFeedUrl));
+      const list = f.list.map(normalise).filter(p => p.name);
+      return { list: list, total: f.total == null ? list.length : f.total, dayCounts: f.dayCounts, state: "ok" };
+    } catch (e) { return { list: [], total: 0, dayCounts: null, state: "error" }; }
+  }
+  /* Totals count everyone: the confirmed list plus all approved registrations, including people who asked
+     not to be named. A registration with the same name as someone on the confirmed list is counted once. */
+  function totals(confirmed, reg) {
+    const keys = new Set(confirmed.map(p => personKey(p.name)));
+    const overlap = reg.list.filter(p => keys.has(personKey(p.name)));
+    const day = {};
+    DAYS.forEach(d => {
+      const fromReg = reg.dayCounts && typeof reg.dayCounts[d] === "number" ? reg.dayCounts[d] : reg.list.filter(p => hasDay(p, d)).length;
+      day[d] = confirmed.filter(p => hasDay(p, d)).length + fromReg - overlap.filter(p => hasDay(p, d)).length;
+    });
+    return { total: confirmed.length + reg.total - overlap.length, day: day,
+             hidden: Math.max(0, reg.total - reg.list.length),
+             noDays: confirmed.filter(p => !splitDays(p.days).length).length };
   }
   function combine(confirmed, registered) {
     const taken = new Set(confirmed.map(p => personKey(p.name)));
@@ -208,7 +227,7 @@
               .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
   }
 
-  let PEOPLE = [], statusFilter = "all", loadState = "loading", regState = "ok", loadedAt = null;
+  let PEOPLE = [], TOTALS = null, statusFilter = "all", loadState = "loading", regState = "ok", loadedAt = null;
   function cell(text, cls) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; return td; }
   function interestsBlock(text, extraClass) {
     const wrap = document.createElement("div"); wrap.className = "interests" + (extraClass ? " " + extraClass : "");
@@ -233,14 +252,14 @@
     const counts = $("dayCounts"); counts.replaceChildren();
     DAYS.forEach(d => {
       const s = document.createElement("span"); const b = document.createElement("b");
-      b.textContent = String(PEOPLE.filter(p => hasDay(p, d)).length);
+      b.textContent = TOTALS ? String(TOTALS.day[d]) : "–";
       s.append(d + ": ", b); counts.appendChild(s);
     });
-    const pending = PEOPLE.filter(p => !splitDays(p.days).length).length;
-    $("daysNote").textContent = loadState !== "ok" ? "" :
-      "Counted from the " + PEOPLE.length + " publicly listed " + (PEOPLE.length === 1 ? "participant" : "participants") +
-      (pending ? " (" + pending + (pending === 1 ? " hasn't" : " haven't") + " given their days yet)" : "") +
-      ". People who registered privately are not included, so the real numbers may be higher.";
+    $("daysNote").textContent = loadState !== "ok" || !TOTALS ? "" :
+      TOTALS.total + (TOTALS.total === 1 ? " participant" : " participants") + " so far" +
+      (TOTALS.hidden ? ", including " + TOTALS.hidden + " not listed by name at their request" : "") + "." +
+      (TOTALS.noDays ? " " + TOTALS.noDays + (TOTALS.noDays === 1 ? " hasn't" : " haven't") + " given their days yet." : "") +
+      (regState === "error" ? " New registrations couldn't be loaded, so these numbers may be too low." : "");
 
     if (loadState === "loading") return message("Loading the participant list…");
     if (loadState === "error") { $("pnote").textContent = ""; return message("The participant list couldn't be loaded just now. Press Refresh to try again."); }
@@ -277,7 +296,7 @@
     const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
     regState = reg.state;
     if (confirmed === null && reg.state === "error") loadState = "error";
-    else { PEOPLE = combine(confirmed || [], reg.list); loadState = "ok"; loadedAt = new Date(); }
+    else { PEOPLE = combine(confirmed || [], reg.list); TOTALS = totals(confirmed || [], reg); loadState = "ok"; loadedAt = new Date(); }
     if (btn) btn.disabled = false;
     if (when) when.textContent = loadedAt ? "Last loaded at " + loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     renderPeople();
@@ -297,8 +316,8 @@
     const el = $("homeCount"); if (!el) return;
     const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
     if (confirmed === null || reg.state === "error") return;   // only count a complete list; otherwise keep the default text
-    const n = combine(confirmed, reg.list).length;
-    el.textContent = n ? n + (n === 1 ? " person" : " people") + " listed so far, and the days they'll be here."
+    const n = totals(confirmed, reg).total;
+    el.textContent = n ? n + (n === 1 ? " participant" : " participants") + " so far, and the days they'll be here."
                        : "See who's coming. Be among the first to register.";
   }
 

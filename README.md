@@ -59,10 +59,9 @@ Google Forms → Blank form. Title: *Post-processing quantum information · regi
 
 Settings:
 - **Responses → Collect email addresses: Responder input** (not "Verified", which forces people to sign in to Google).
-- **Send responders a copy of their response:** Always.
-- **Allow response editing:** On (people can change their days later; the same row is updated).
+- **Send responders a copy of their response:** Off (the script sends its own emails).
+- **Allow response editing:** Off (after approval, people get a link that changes only their days).
 - **Presentation → Confirmation message:** "Thanks for registering! You'll appear on the participant list at <website link> (reload the page)."
-- **Responses tab → ⋮ → Get email notifications for new responses** (they go to the group mailbox).
 
 Copy the form link: **Send → link icon → Shorten URL → Copy**.
 
@@ -73,19 +72,24 @@ Make **Status** a dropdown (select the cells below it → Insert → Dropdown: `
 and **Approved** a checkbox (select the cells below it → Insert → Checkbox).
 Do not share this sheet publicly: it holds emails.
 
-### 4. Participant feed (Apps Script)
-In the responses sheet: **Extensions → Apps Script**. Delete the sample code, paste all of `tools/participant-feed.gs`, save.
-Then **Deploy → New deployment → ⚙ → Web app**:
-- Execute as: **Me**
-- Who has access: **Anyone**
+### 4. Registration script (Apps Script)
+In the responses sheet: **Extensions → Apps Script**. Replace everything in `Code.gs` with `tools/participant-feed.gs` and save.
+1. Choose **setup** next to **▶ Run** and click **Run**. Allow the permissions (Advanced → Go to … (unsafe) → Allow).
+   Setup adds any missing columns (Status, Approved, Hide, Confirmation sent, Edit token) and creates exactly two triggers:
+   *On form submit → onRegistration* and *On edit → onApprovalEdit*. It removes any older triggers.
+2. **Deploy → New deployment → ⚙ → Web app**, Execute as **Me**, Who has access **Anyone** → **Deploy**. Copy the URL (ends in `/exec`)
+   into `participantsFeedUrl` in `assets/config.js` **and** into `WEB_APP_URL` at the top of the script.
+   After any later change to the script: **Deploy → Manage deployments → ✏️ → Version: New version → Deploy** (the URL stays the same).
 
-To email every new registration to the group address and ppqiworkshop@gmail.com, also add a trigger:
-**Triggers** (clock icon on the left) → **Add Trigger** → function `emailNewRegistration`, event source
-**From spreadsheet**, event type **On form submit** → **Save**. The addresses are in `NOTIFY` at the top of the script.
-
-Click **Deploy**, then **Authorize access**. Google shows "Google hasn't verified this app" because it is your own script:
-choose **Advanced → Go to … (unsafe) → Allow**. Copy the **Web app URL** (ends in `/exec`).
-Open it in a browser: before anyone registers it shows `[]`.
+What the script does:
+- **Someone registers:** Status is set to *Registered*; they get "we received your registration, waiting for approval"; the organisers
+  (`ORGANISER_EMAILS`) get "*name* registered, waiting for approval". If the same email address registered before, the new row is marked
+  *duplicate* in **Hide**, the person is told they're already registered, and the organisers aren't emailed.
+- **An organiser ticks Approved:** the person gets a confirmation email with a link where they can change **only** their days.
+  They are counted as a participant; their name is shown only if they agreed. The organisers get no email.
+- **The website** reads the publicly listed approved people, the total number of approved participants (including private ones)
+  and how many come each day. Email addresses are never published.
+- The sheet has a **PPQI** menu: *Send pending confirmations* (for rows approved before the script was installed) and *Run setup again*.
 
 ### 5. GitHub repository and Pages
 1. On GitHub (on the account or organisation Marek chooses), **New repository** → name `post-processing-quantum-information` → **Public** → Create.
@@ -117,14 +121,13 @@ participantsFeedUrl: "https://script.google.com/macros/s/.../exec", // from step
 
 | To… | Do this |
 |---|---|
-| Publish a registration | Tick **Approved** in their row (only works if they answered Yes to the public list). |
-| Mark someone as confirmed | Choose `Confirmed` (or `Organiser`) in their **Status** dropdown. Any other value shows as Registered. |
-| Take someone off the list | Untick **Approved** (or type `x` in **Hide**, or delete the row). |
-| Duplicate or fake entry | Leave it unapproved; nothing is merged by name, so it can't change anyone else's entry. |
+| Approve a registration | Tick **Approved** in their row. They get a confirmation email and are counted; they're named on the website only if they agreed. |
+| Mark someone as confirmed or organiser | New registrations are `Registered` automatically. Change their **Status** dropdown to `Confirmed` or `Organiser` if needed. |
+| Take someone off the list | Untick **Approved**, or type `x` in **Hide**, or delete the row. (Their confirmation email has already gone.) |
+| Duplicate or fake entry | Same email address: marked *duplicate* automatically. Same name, different email: the organisers' email warns you; leave it unapproved if it's a duplicate. |
 | List someone confirmed personally | Add a line to `participants.csv` on GitHub (pencil icon): `Name,Affiliation,Days,Interests,Status`. Put commas inside "quotes", days like `Mon 1 Mar; Wed 3 Mar`, Status `Confirmed` or `Organiser`. Check they are happy to be listed. |
 | Take someone confirmed off the list | Delete their line from `participants.csv`. |
 | A confirmed person also registers | Their registration is not shown (the `participants.csv` line wins). If they gave days or interests, copy them into their line. |
-| Publish without approval | In the script set `REQUIRE_APPROVAL = false` and deploy a new version. |
 | Close registration | In the form: Responses → turn off **Accepting responses**. Google then shows a "no longer accepting responses" page. |
 | Change the wording of a page | Open that page's `.html` file on GitHub → pencil icon → edit the text between the tags → **Commit changes**. |
 | Add or rename a page in the menu | Copy an existing page (e.g. `venue.html`) to a new name, change its text, then add it to `PAGES` at the top of `assets/site.js`. |
