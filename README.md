@@ -13,7 +13,7 @@ Google Form ──► Responses sheet (private: emails, notes)
                      └─► Apps Script web app ──► only name, affiliation, days, interests, status
                                                    (only people who said "Yes" to being listed)
                                                         │
-GitHub Pages: participants.html ◄── reads it on every load ┘   + participants.csv (organisers' list)
+GitHub Pages: participants.html ◄── reads it on every load ┘   (only consenting entries an organiser ticked Approved)
 ```
 
 ## Files
@@ -30,7 +30,6 @@ GitHub Pages: participants.html ◄── reads it on every load ┘   + partici
 | `assets/config.js` | **Settings: the form link, the feed link, the contact email and the workshop days.** The only file you must edit. |
 | `assets/style.css` | Look of all pages (colours, fonts, layout). |
 | `assets/site.js` | Shared code: the menu and footer, the room board, the participant list. The menu items are in `PAGES` at the top. |
-| `participants.csv` | Organisers' list (organiser, invited and confirmed people). Edit it on GitHub to add people by hand. |
 | `tools/participant-feed.gs` | The Apps Script to paste into the responses sheet. Not used by the website itself. |
 
 ---
@@ -66,7 +65,9 @@ Copy the form link: **Send → link icon → Shorten URL → Copy**.
 
 ### 3. Responses sheet
 Responses tab → **Link to Sheets → Create a new spreadsheet**. In that sheet (tab *Form Responses 1*), type two extra
-headers in the first empty columns to the right: **Status** and **Hide**. Leave them empty for now.
+headers in the first empty columns to the right: **Status**, **Approved** and (optionally) **Hide**.
+Make **Status** a dropdown (select the cells below it → Insert → Dropdown: `Registered`, `Confirmed`, `Organiser`)
+and **Approved** a checkbox (select the cells below it → Insert → Checkbox).
 Do not share this sheet publicly: it holds emails.
 
 ### 4. Participant feed (Apps Script)
@@ -75,13 +76,17 @@ Then **Deploy → New deployment → ⚙ → Web app**:
 - Execute as: **Me**
 - Who has access: **Anyone**
 
+To email every new registration to the group address and ppqiworkshop@gmail.com, also add a trigger:
+**Triggers** (clock icon on the left) → **Add Trigger** → function `emailNewRegistration`, event source
+**From spreadsheet**, event type **On form submit** → **Save**. The addresses are in `NOTIFY` at the top of the script.
+
 Click **Deploy**, then **Authorize access**. Google shows "Google hasn't verified this app" because it is your own script:
 choose **Advanced → Go to … (unsafe) → Allow**. Copy the **Web app URL** (ends in `/exec`).
 Open it in a browser: before anyone registers it shows `[]`.
 
 ### 5. GitHub repository and Pages
 1. On GitHub (on the account or organisation Marek chooses), **New repository** → name `post-processing-quantum-information` → **Public** → Create.
-2. **uploading an existing file** → drag in everything inside this folder (the six `.html` files, `participants.csv`, `README.md`,
+2. **uploading an existing file** → drag in everything inside this folder (the six `.html` files, `README.md`,
    and the `assets` and `tools` folders) → **Commit changes**. Check that `index.html` sits at the top level of the repository, not inside another folder.
 3. **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save.**
    After a minute or two the address appears at the top of that page:
@@ -101,7 +106,7 @@ participantsFeedUrl: "https://script.google.com/macros/s/.../exec", // from step
 1. Register yourself through the form with "Yes" to the public list.
 2. Reload the *Participants* page: you appear with your days and interests, and the per-day counts go up.
    The count on the home page goes up too.
-3. Put `x` in your row's **Hide** cell → reload → you disappear. Delete the test row when done.
+3. You are **not** listed yet: tick **Approved** in your row → press Refresh → you appear. Untick it (or delete the row) when done.
 
 ---
 
@@ -109,9 +114,12 @@ participantsFeedUrl: "https://script.google.com/macros/s/.../exec", // from step
 
 | To… | Do this |
 |---|---|
-| Mark someone as confirmed | Type `Confirmed` in their **Status** cell (or `Organiser`). |
-| Hide a spam or duplicate entry | Type `x` in its **Hide** cell. |
-| Add someone who won't fill in the form | Add a line to `participants.csv` on GitHub (pencil icon). If they also register, they are shown once. |
+| Publish a registration | Tick **Approved** in their row (only works if they answered Yes to the public list). |
+| Mark someone as confirmed | Choose `Confirmed` (or `Organiser`) in their **Status** dropdown. Any other value shows as Registered. |
+| Take someone off the list | Untick **Approved** (or type `x` in **Hide**, or delete the row). |
+| Duplicate or fake entry | Leave it unapproved; nothing is merged by name, so it can't change anyone else's entry. |
+| List someone who hasn't registered | Ask them to fill in the form (this also records their consent), then approve it. |
+| Publish without approval | In the script set `REQUIRE_APPROVAL = false` and deploy a new version. |
 | Close registration | In the form: Responses → turn off **Accepting responses**. Google then shows a "no longer accepting responses" page. |
 | Change the wording of a page | Open that page's `.html` file on GitHub → pencil icon → edit the text between the tags → **Commit changes**. |
 | Add or rename a page in the menu | Copy an existing page (e.g. `venue.html`) to a new name, change its text, then add it to `PAGES` at the top of `assets/site.js`. |
@@ -124,8 +132,3 @@ participantsFeedUrl: "https://script.google.com/macros/s/.../exec", // from step
 ## Privacy
 Only people who answered "Yes" to the public-list question are shown, and only their name, affiliation, days, interests
 and status. Email addresses and the organiser notes stay in the private responses sheet, which only the organisers can open.
-
-## If the form has to stay in Microsoft 365
-Make a Microsoft Forms group form with the same questions and put its link in `registrationUrl` (in `assets/config.js`). The website works
-the same, but the list won't update itself: copy each new registrant (who agreed to be listed) into `participants.csv`
-on GitHub. Automating that needs Power Automate with a GitHub connection, which NTU IT may not allow.

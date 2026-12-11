@@ -17,15 +17,16 @@
   <div class="wrap">
     <div class="eyebrow">PPQI 2027 · 1–5 March 2027 · Nanyang Technological University, Singapore</div>
     <h1>Participants</h1>
-    <p class="sub">This list updates automatically when someone registers. Only people who agreed to be listed are shown.</p>
+    <p class="sub">People appear here after they register, agree to be listed, and the organisers have checked their entry. Press <strong>Refresh</strong> to load the latest list.</p>
   </div>
 </header>
 
 <main>
 <section>
   <div class="wrap">
-    <h2>People expected each day</h2>
-    <div class="daycounts" id="dayCounts" aria-label="People expected each day"></div>
+    <h2>Days chosen by listed participants</h2>
+    <div class="daycounts" id="dayCounts" aria-label="Days chosen by listed participants"></div>
+    <p class="note" id="daysNote"></p>
     <div class="controls">
       <input id="q" type="search" placeholder="Filter by name, affiliation or interest…" aria-label="Filter participants">
       <div class="pills" id="statusFilter" role="group" aria-label="Filter by status">
@@ -33,14 +34,15 @@
         <button type="button" data-s="confirmed" aria-pressed="false">Confirmed</button>
         <button type="button" data-s="registered" aria-pressed="false">Registered</button>
       </div>
+      <button type="button" class="refresh" id="refreshBtn">↻ Refresh</button>
     </div>
     <div class="table-wrap">
     <table>
-      <thead><tr><th>#</th><th>Participant</th><th>Affiliation</th><th>Days</th><th class="hide-sm">Research interests</th><th>Status</th></tr></thead>
+      <thead><tr><th class="hide-sm">#</th><th>Participant</th><th>Affiliation</th><th>Days</th><th class="hide-sm">Research interests</th><th>Status</th></tr></thead>
       <tbody id="plist"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
     </table>
     </div>
-    <p class="note" id="pnote"></p>
+    <p class="note"><span id="pnote"></span> <span id="loadedAt"></span></p>
     <p class="next"><a href="register.html">Not on the list yet? Register →</a></p>
   </div>
 </section>

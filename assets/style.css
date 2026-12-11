@@ -151,7 +151,15 @@ td small{display:block;color:var(--muted);font-size:13.5px}
 .chip{display:inline-block;font-size:12px;background:var(--lavender-soft);color:var(--violet);border-radius:4px;padding:1px 6px;margin:1px 3px 1px 0}
 .muted{color:var(--muted)}
 .pname{font-weight:600}
-.interests{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-width:300px;font-size:14px}
+.interests{max-width:320px;font-size:14px;line-height:1.5}
+.interests.clamped span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.interests .more{display:block;margin-top:2px;padding:0;border:none;background:none;color:var(--violet);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.interests .more:hover{text-decoration:underline}
+.pname .interests{font-weight:400;color:var(--muted);margin-top:4px;max-width:none}
+.show-sm{display:none}
+.refresh{border:1px solid var(--line);background:var(--card);color:var(--navy);padding:6px 14px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer}
+.refresh:hover{border-color:var(--periwinkle);background:var(--lavender-soft)}
+.refresh:disabled{opacity:.55;cursor:default}
 
 /* Footer and pop-up message */
 footer{padding:30px 0 50px;color:var(--muted);font-size:14px;border-top:1px solid var(--line);background:linear-gradient(180deg,#f3f0fd,#ebe6f9)}
@@ -166,6 +174,7 @@ footer{padding:30px 0 50px;color:var(--muted);font-size:14px;border-top:1px soli
 }
 @media (max-width:700px){
   .hide-sm{display:none}
+  .show-sm{display:block}
   th,td{padding:8px}
   nav .wrap{flex-wrap:wrap;row-gap:4px}
   nav .cta{margin-left:auto}

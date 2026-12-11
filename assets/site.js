@@ -8,15 +8,6 @@
   const $ = id => document.getElementById(id);
   const clean = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
 
-  /* Organisers' list, used only if participants.csv can't be read
-     (for example when the pages are opened straight from your computer). Keep it in step with participants.csv. */
-  const BUILT_IN_LIST = [
-    { name: "Marek Gluza", affiliation: "NQS Group, SPMS, NTU Singapore", status: "Organiser" },
-    { name: "Yuki Ito", affiliation: "Osaka", status: "Confirmed" },
-    { name: "Michał Oszmaniec", affiliation: "", status: "Confirmed" },
-    { name: "Nathan McMahon", affiliation: "", status: "Confirmed" }
-  ];
-
   /* ---------------- Menu and footer, shared by all pages ---------------- */
   const PAGES = [
     ["index.html", "Home"],
@@ -93,13 +84,12 @@
     }
   }
 
-  /* ---------------- Room-slot board (rooms.html) ---------------- */
+  /* ---------------- Room request helper (rooms.html) ----------------
+     Not a booking system: it only copies a ready-made request to paste in the workshop chat.
+     The grid on the Room 1 whiteboard is the official record of who has which room. */
   const ROOMS = ["Room 1 (main hub)", "Room 2 (breakout)", "Room 3 (quiet focus)"];
   const BLOCKS = ["10:15–12:30", "14:00–17:30", "17:30–19:00"];
   let boardDay = 0;
-  const slotKey = (d, b, r) => "ppqi-slot|" + DAYS[d] + "|" + BLOCKS[b] + "|" + r;
-  function getMark(k) { try { return window.localStorage.getItem(k) === "1"; } catch (e) { return false; } }
-  function setMark(k, on) { try { on ? window.localStorage.setItem(k, "1") : window.localStorage.removeItem(k); } catch (e) {} }
 
   function renderBoard() {
     const tabs = $("dayTabs"); tabs.replaceChildren();
@@ -114,153 +104,147 @@
     const t0 = document.createElement("td"); t0.textContent = "09:45–10:15";
     const t1 = document.createElement("td"); t1.colSpan = 3; t1.textContent = "Room 1 · everyone · coffee and forming groups for the day";
     first.append(t0, t1); body.appendChild(first);
-    BLOCKS.forEach((blk, bi) => {
+    BLOCKS.forEach(blk => {
       const tr = document.createElement("tr");
       const label = document.createElement("td"); label.textContent = blk; tr.appendChild(label);
-      ROOMS.forEach((room, ri) => {
+      ROOMS.forEach(room => {
         const td = document.createElement("td");
         const btn = document.createElement("button"); btn.type = "button"; btn.className = "slot";
-        const k = slotKey(boardDay, bi, ri); const mine = getMark(k);
-        btn.setAttribute("aria-pressed", String(mine));
-        btn.textContent = mine ? "● Marked by you (click to unmark)" : "○ Open · click to claim";
+        btn.textContent = "Copy room request";
+        btn.setAttribute("aria-label", "Copy a request for " + room + ", " + DAYS[boardDay] + ", " + blk);
         btn.addEventListener("click", async () => {
-          const on = !getMark(k); setMark(k, on);
-          if (on) {
-            const msg = "Claiming " + room + " · " + DAYS[boardDay] + " · " + blk + " · topic: ";
-            toast((await copyText(msg)) ? "Claim message copied. Paste it in the workshop chat." : "Copy this into the workshop chat: " + msg);
-          }
-          renderBoard();
+          const msg = "Room request: " + room + " · " + DAYS[boardDay] + " · " + blk + " · group: … · topic: …";
+          toast((await copyText(msg))
+            ? "Request copied. Post it in the workshop chat; the Room 1 whiteboard is the official record."
+            : "Copy this into the workshop chat: " + msg);
         });
         td.appendChild(btn); tr.appendChild(td);
       });
       body.appendChild(tr);
     });
   }
-  function initBoard() {
-    if (!$("boardBody")) return;
-    const reset = $("resetMarks");
-    if (reset) reset.addEventListener("click", () => {
-      DAYS.forEach((_, d) => BLOCKS.forEach((_, b) => ROOMS.forEach((_, r) => setMark(slotKey(d, b, r), false))));
-      renderBoard(); toast("Your marks are cleared.");
-    });
-    renderBoard();
-  }
+  function initBoard() { if ($("boardBody")) renderBoard(); }
 
-  /* ---------------- Participant list (participants.html, and the count on the home page) ---------------- */
-  function parseCSV(text) {
-    const rows = []; let row = [], field = "", inQuotes = false;
-    text = text.replace(/^﻿/, "");
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (inQuotes) {
-        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
-        else field += c;
-      } else if (c === '"') inQuotes = true;
-      else if (c === ",") { row.push(field); field = ""; }
-      else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
-      else if (c !== "\r") field += c;
-    }
-    if (field !== "" || row.length) { row.push(field); rows.push(row); }
-    return rows;
-  }
-  function rowsToObjects(rows) {
-    if (!rows.length) return [];
-    const head = rows[0].map(h => clean(h).toLowerCase());
-    const find = w => head.findIndex(h => h.includes(w));
-    const col = { name: find("name"), affiliation: find("affil"), days: find("day"), interests: find("interest"), status: find("status") };
-    const get = (r, i) => (i >= 0 && r[i] != null ? r[i] : "");
-    return rows.slice(1).map(r => ({ name: get(r, col.name), affiliation: get(r, col.affiliation), days: get(r, col.days), interests: get(r, col.interests), status: get(r, col.status) }));
+  /* ---------------- Participant list (participants.html, and the count on the home page) ----------------
+     The only source is the live feed from the Google Sheet (Apps Script). The script publishes a person only
+     if they agreed to be listed and an organiser ticked "Approved"; it never sends email addresses. */
+  const RANK = { Organiser: 0, Confirmed: 1, Registered: 2 };
+  const FEED_TIMEOUT_MS = 12000;
+
+  /* Status must match exactly; anything else (e.g. "Unconfirmed") counts as Registered. */
+  function statusOf(v) {
+    const s = clean(v).toLowerCase();
+    if (s === "organiser" || s === "organizer") return "Organiser";
+    if (s === "confirmed") return "Confirmed";
+    return "Registered";
   }
   function normalise(p) {
-    const s = clean(p.status);
-    return {
-      name: clean(p.name), affiliation: clean(p.affiliation), days: clean(p.days), interests: clean(p.interests),
-      status: /organi[sz]er/i.test(s) ? "Organiser" : /confirm/i.test(s) ? "Confirmed" : "Registered"
-    };
+    return { name: clean(p.name), affiliation: clean(p.affiliation), days: clean(p.days),
+             interests: clean(p.interests), status: statusOf(p.status) };
+  }
+  /* For searching only: keeps letters and digits of every script (Chinese, Japanese, Cyrillic…), ignores accents and case. */
+  function searchKey(v) {
+    return clean(v).toLowerCase().replace(/ł/g, "l").replace(/ø/g, "o").replace(/ß/g, "ss")
+      .normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   }
   function parseFeed(text) {
     const t = String(text || "").trim();
     if (!t) return [];
-    let list;
-    if (t[0] === "[" || t[0] === "{") { const d = JSON.parse(t); list = Array.isArray(d) ? d : (d.participants || []); }
-    else list = rowsToObjects(parseCSV(t));
-    return list.map(normalise).filter(p => p.name);
-  }
-  const RANK = { Organiser: 0, Confirmed: 1, Registered: 2 };
-  function nameKey(n) {
-    return clean(n).toLowerCase().replace(/ł/g, "l").replace(/ø/g, "o").replace(/ß/g, "ss")
-      .normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-  }
-  /* Combine the organisers' list with the registrations; anyone who appears twice is shown once. */
-  function mergeLists(...lists) {
-    const byName = new Map();
-    lists.flat().forEach(p => {
-      const k = nameKey(p.name); if (!k) return;
-      const old = byName.get(k);
-      if (!old) { byName.set(k, Object.assign({}, p)); return; }
-      ["affiliation", "days", "interests"].forEach(f => { if (p[f]) old[f] = p[f]; });
-      if (RANK[p.status] < RANK[old.status]) old.status = p.status;
-    });
-    return [...byName.values()].sort((a, b) => RANK[a.status] - RANK[b.status]);
+    const d = JSON.parse(t);
+    const list = Array.isArray(d) ? d : (d && d.participants) || [];
+    return list.map(normalise).filter(p => p.name)
+      .map((p, i) => Object.assign(p, { order: i }))
+      .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
   }
   const splitDays = s => clean(s).split(/\s*[,;]\s*/).filter(Boolean);
   const hasDay = (p, label) => splitDays(p.days).some(d => d.slice(0, 3).toLowerCase() === label.slice(0, 3).toLowerCase());
 
-  async function fetchText(url) {
-    const r = await fetch(url, { cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.text();
-  }
-  async function loadPeople() {
-    let core;
-    try { core = parseFeed(await fetchText("participants.csv")); }
-    catch (e) { core = BUILT_IN_LIST.map(normalise); }
-    let registered = [], feedFailed = false;
-    if (CONFIG.participantsFeedUrl) {
-      try { registered = parseFeed(await fetchText(CONFIG.participantsFeedUrl)); }
-      catch (e) { feedFailed = true; }
-    }
-    return { people: mergeLists(core, registered), feedFailed };
+  async function fetchFeed() {
+    if (!CONFIG.participantsFeedUrl) throw new Error("not-configured");
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), FEED_TIMEOUT_MS) : null;
+    try {
+      const r = await fetch(CONFIG.participantsFeedUrl, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return parseFeed(await r.text());
+    } finally { if (timer) clearTimeout(timer); }
   }
 
-  let PEOPLE = [], statusFilter = "all", feedFailed = false;
+  let PEOPLE = [], statusFilter = "all", loadState = "loading", loadedAt = null;
   function cell(text, cls) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; return td; }
+  function interestsBlock(text, extraClass) {
+    const wrap = document.createElement("div"); wrap.className = "interests" + (extraClass ? " " + extraClass : "");
+    const span = document.createElement("span"); span.textContent = text; wrap.appendChild(span);
+    if (text.length > 120) {
+      wrap.classList.add("clamped");
+      const more = document.createElement("button"); more.type = "button"; more.className = "more"; more.textContent = "Show more";
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => {
+        const open = wrap.classList.toggle("clamped") === false;
+        more.textContent = open ? "Show less" : "Show more"; more.setAttribute("aria-expanded", String(open));
+      });
+      wrap.appendChild(more);
+    }
+    return wrap;
+  }
+  function message(text, cls) {
+    const body = $("plist"); body.replaceChildren();
+    const tr = document.createElement("tr"); const td = cell(text, cls || "muted"); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr);
+  }
   function renderPeople() {
     const counts = $("dayCounts"); counts.replaceChildren();
+    const withDays = PEOPLE.filter(p => splitDays(p.days).length);
     DAYS.forEach(d => {
       const s = document.createElement("span"); const b = document.createElement("b");
       b.textContent = String(PEOPLE.filter(p => hasDay(p, d)).length);
       s.append(d + ": ", b); counts.appendChild(s);
     });
-    const q = nameKey($("q").value);
+    const pending = PEOPLE.length - withDays.length;
+    $("daysNote").textContent = loadState !== "ok" ? "" :
+      "Counted from the " + PEOPLE.length + " publicly listed " + (PEOPLE.length === 1 ? "participant" : "participants") +
+      (pending ? " (" + pending + (pending === 1 ? " hasn't" : " haven't") + " given their days yet)" : "") +
+      ". People who registered privately are not included, so the real numbers may be higher.";
+
+    if (loadState === "loading") return message("Loading the participant list…");
+    if (loadState === "error") return message("The participant list couldn't be loaded just now. Press Refresh to try again.");
+    if (loadState === "off") return message("The participant list will appear here once registration opens.");
+
+    const q = searchKey($("q").value);
     const shown = PEOPLE.filter(p =>
       (statusFilter === "all" || (statusFilter === "confirmed" ? p.status !== "Registered" : p.status === "Registered")) &&
-      (!q || nameKey([p.name, p.affiliation, p.interests].join(" ")).includes(q)));
+      (!q || searchKey([p.name, p.affiliation, p.interests].join(" ")).includes(q)));
     const body = $("plist"); body.replaceChildren();
-    if (!shown.length) {
-      const tr = document.createElement("tr"); const td = cell("No participants match this filter.", "muted");
-      td.colSpan = 6; tr.appendChild(td); body.appendChild(tr);
-    }
+    if (!PEOPLE.length) message("No one is listed yet. Registrations appear here after the organisers have checked them.");
+    else if (!shown.length) message("No participants match this filter.");
     shown.forEach((p, i) => {
       const tr = document.createElement("tr");
+      const nameTd = cell(p.name, "pname");
+      if (p.interests) nameTd.appendChild(interestsBlock(p.interests, "show-sm"));   // phones: interests under the name
       const days = document.createElement("td");
       const ds = DAYS.filter(d => hasDay(p, d));
       if (ds.length) ds.forEach(d => { const c = document.createElement("span"); c.className = "chip"; c.textContent = d.slice(0, 3); days.appendChild(c); });
       else { days.textContent = "–"; days.className = "muted"; }
       const interests = document.createElement("td"); interests.className = "hide-sm";
-      const iv = document.createElement("div"); iv.className = "interests"; iv.textContent = p.interests; iv.title = p.interests;
-      interests.appendChild(iv);
+      if (p.interests) interests.appendChild(interestsBlock(p.interests));
       const st = document.createElement("td"); const badge = document.createElement("span");
       badge.className = "badge b-" + p.status.toLowerCase(); badge.textContent = p.status; st.appendChild(badge);
-      tr.append(cell(String(i + 1)), cell(p.name, "pname"), cell(p.affiliation || "TBC", p.affiliation ? "" : "muted"), days, interests, st);
+      tr.append(cell(String(i + 1), "hide-sm"), nameTd, cell(p.affiliation || "–", p.affiliation ? "" : "muted"), days, interests, st);
       body.appendChild(tr);
     });
-    const n = PEOPLE.length;
-    $("pnote").textContent = feedFailed
-      ? "The live registration list couldn't be loaded just now, so only the organisers' list is shown. Please try again later."
-      : n + (n === 1 ? " participant" : " participants") + " listed. New registrations appear here when the page is reloaded.";
+    $("pnote").textContent = PEOPLE.length
+      ? "Showing " + shown.length + " of " + PEOPLE.length + " listed " + (PEOPLE.length === 1 ? "participant" : "participants") + "."
+      : "";
   }
-  async function initParticipants() {
+  async function loadParticipants() {
+    const btn = $("refreshBtn"), when = $("loadedAt");
+    loadState = "loading"; if (btn) btn.disabled = true; renderPeople();
+    try { PEOPLE = await fetchFeed(); loadState = "ok"; loadedAt = new Date(); }
+    catch (e) { loadState = e && e.message === "not-configured" ? "off" : "error"; }
+    if (btn) btn.disabled = false;
+    if (when) when.textContent = loadedAt ? "Last loaded at " + loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    renderPeople();
+  }
+  function initParticipants() {
     if (!$("plist")) return;
     $("q").addEventListener("input", renderPeople);
     $("statusFilter").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
@@ -268,15 +252,16 @@
       $("statusFilter").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
       renderPeople();
     }));
-    const res = await loadPeople();
-    PEOPLE = res.people; feedFailed = res.feedFailed;
-    renderPeople();
+    const btn = $("refreshBtn"); if (btn) btn.addEventListener("click", loadParticipants);
+    loadParticipants();
   }
   async function initHomeCount() {
     const el = $("homeCount"); if (!el) return;
-    const { people } = await loadPeople();
-    const n = people.length;
-    el.textContent = n + (n === 1 ? " person" : " people") + " on the list so far, and the days they'll be here.";
+    try {
+      const n = (await fetchFeed()).length;   // only a complete live list is counted; otherwise the default text stays
+      el.textContent = n ? n + (n === 1 ? " person" : " people") + " listed so far, and the days they'll be here."
+                         : "See who's coming. Be among the first to register.";
+    } catch (e) { /* keep "Who's coming, and on which days" */ }
   }
 
   renderChrome();
