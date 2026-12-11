@@ -126,8 +126,11 @@
   function initBoard() { if ($("boardBody")) renderBoard(); }
 
   /* ---------------- Participant list (participants.html, and the count on the home page) ----------------
-     The only source is the live feed from the Google Sheet (Apps Script). The script publishes a person only
-     if they agreed to be listed and an organiser ticked "Approved"; it never sends email addresses. */
+     Two sources, never merged field by field:
+     1. participants.csv: people the organisers confirmed personally (edited by hand on GitHub). Always shown as written.
+     2. The live feed from the Google Sheet (Apps Script): registrations that agreed to be listed and that an organiser
+        ticked "Approved". Email addresses are never published.
+     A registration with the same name as someone in participants.csv is not shown, so it can never change their entry. */
   const RANK = { Organiser: 0, Confirmed: 1, Registered: 2 };
   const FEED_TIMEOUT_MS = 12000;
 
@@ -142,35 +145,70 @@
     return { name: clean(p.name), affiliation: clean(p.affiliation), days: clean(p.days),
              interests: clean(p.interests), status: statusOf(p.status) };
   }
-  /* For searching only: keeps letters and digits of every script (Chinese, Japanese, Cyrillic…), ignores accents and case. */
+  /* Keeps letters and digits of every script (Chinese, Japanese, Cyrillic…), ignores accents and case. */
   function searchKey(v) {
     return clean(v).toLowerCase().replace(/ł/g, "l").replace(/ø/g, "o").replace(/ß/g, "ss")
       .normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  const personKey = name => searchKey(name) || clean(name).toLowerCase();   // never empty for a real name
+
+  function parseCSV(text) {
+    const rows = []; let row = [], field = "", inQuotes = false;
+    text = String(text || "").replace(/^﻿/, "");
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
+        else field += c;
+      } else if (c === '"') inQuotes = true;
+      else if (c === ",") { row.push(field); field = ""; }
+      else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
+      else if (c !== "\r") field += c;
+    }
+    if (field !== "" || row.length) { row.push(field); rows.push(row); }
+    if (!rows.length) return [];
+    const head = rows[0].map(h => clean(h).toLowerCase());
+    const col = w => head.findIndex(h => h.includes(w));
+    const c = { name: col("name"), affiliation: col("affil"), days: col("day"), interests: col("interest"), status: col("status") };
+    const get = (r, i) => (i >= 0 && r[i] != null ? r[i] : "");
+    return rows.slice(1).map(r => ({ name: get(r, c.name), affiliation: get(r, c.affiliation), days: get(r, c.days),
+                                     interests: get(r, c.interests), status: get(r, c.status) }));
   }
   function parseFeed(text) {
     const t = String(text || "").trim();
     if (!t) return [];
     const d = JSON.parse(t);
-    const list = Array.isArray(d) ? d : (d && d.participants) || [];
-    return list.map(normalise).filter(p => p.name)
-      .map((p, i) => Object.assign(p, { order: i }))
-      .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
+    return Array.isArray(d) ? d : (d && d.participants) || [];
   }
   const splitDays = s => clean(s).split(/\s*[,;]\s*/).filter(Boolean);
   const hasDay = (p, label) => splitDays(p.days).some(d => d.slice(0, 3).toLowerCase() === label.slice(0, 3).toLowerCase());
 
-  async function fetchFeed() {
-    if (!CONFIG.participantsFeedUrl) throw new Error("not-configured");
+  async function fetchWithTimeout(url) {
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), FEED_TIMEOUT_MS) : null;
     try {
-      const r = await fetch(CONFIG.participantsFeedUrl, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      const r = await fetch(url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
       if (!r.ok) throw new Error("HTTP " + r.status);
-      return parseFeed(await r.text());
+      return await r.text();
     } finally { if (timer) clearTimeout(timer); }
   }
+  async function loadConfirmedList() {   // participants.csv
+    try { return parseCSV(await fetchWithTimeout("participants.csv")).map(normalise).filter(p => p.name); }
+    catch (e) { return null; }
+  }
+  async function loadRegistrations() {   // live feed
+    if (!CONFIG.participantsFeedUrl) return { list: [], state: "off" };
+    try { return { list: parseFeed(await fetchWithTimeout(CONFIG.participantsFeedUrl)).map(normalise).filter(p => p.name), state: "ok" }; }
+    catch (e) { return { list: [], state: "error" }; }
+  }
+  function combine(confirmed, registered) {
+    const taken = new Set(confirmed.map(p => personKey(p.name)));
+    const all = confirmed.concat(registered.filter(p => !taken.has(personKey(p.name))));
+    return all.map((p, i) => Object.assign(p, { order: i }))
+              .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
+  }
 
-  let PEOPLE = [], statusFilter = "all", loadState = "loading", loadedAt = null;
+  let PEOPLE = [], statusFilter = "all", loadState = "loading", regState = "ok", loadedAt = null;
   function cell(text, cls) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; return td; }
   function interestsBlock(text, extraClass) {
     const wrap = document.createElement("div"); wrap.className = "interests" + (extraClass ? " " + extraClass : "");
@@ -193,28 +231,26 @@
   }
   function renderPeople() {
     const counts = $("dayCounts"); counts.replaceChildren();
-    const withDays = PEOPLE.filter(p => splitDays(p.days).length);
     DAYS.forEach(d => {
       const s = document.createElement("span"); const b = document.createElement("b");
       b.textContent = String(PEOPLE.filter(p => hasDay(p, d)).length);
       s.append(d + ": ", b); counts.appendChild(s);
     });
-    const pending = PEOPLE.length - withDays.length;
+    const pending = PEOPLE.filter(p => !splitDays(p.days).length).length;
     $("daysNote").textContent = loadState !== "ok" ? "" :
       "Counted from the " + PEOPLE.length + " publicly listed " + (PEOPLE.length === 1 ? "participant" : "participants") +
       (pending ? " (" + pending + (pending === 1 ? " hasn't" : " haven't") + " given their days yet)" : "") +
       ". People who registered privately are not included, so the real numbers may be higher.";
 
     if (loadState === "loading") return message("Loading the participant list…");
-    if (loadState === "error") return message("The participant list couldn't be loaded just now. Press Refresh to try again.");
-    if (loadState === "off") return message("The participant list will appear here once registration opens.");
+    if (loadState === "error") { $("pnote").textContent = ""; return message("The participant list couldn't be loaded just now. Press Refresh to try again."); }
 
     const q = searchKey($("q").value);
     const shown = PEOPLE.filter(p =>
       (statusFilter === "all" || (statusFilter === "confirmed" ? p.status !== "Registered" : p.status === "Registered")) &&
       (!q || searchKey([p.name, p.affiliation, p.interests].join(" ")).includes(q)));
     const body = $("plist"); body.replaceChildren();
-    if (!PEOPLE.length) message("No one is listed yet. Registrations appear here after the organisers have checked them.");
+    if (!PEOPLE.length) message("No one is listed yet.");
     else if (!shown.length) message("No participants match this filter.");
     shown.forEach((p, i) => {
       const tr = document.createElement("tr");
@@ -231,15 +267,17 @@
       tr.append(cell(String(i + 1), "hide-sm"), nameTd, cell(p.affiliation || "–", p.affiliation ? "" : "muted"), days, interests, st);
       body.appendChild(tr);
     });
-    $("pnote").textContent = PEOPLE.length
-      ? "Showing " + shown.length + " of " + PEOPLE.length + " listed " + (PEOPLE.length === 1 ? "participant" : "participants") + "."
-      : "";
+    $("pnote").textContent =
+      (PEOPLE.length ? "Showing " + shown.length + " of " + PEOPLE.length + " listed " + (PEOPLE.length === 1 ? "participant" : "participants") + "." : "") +
+      (regState === "error" ? " New registrations couldn't be loaded just now, so only confirmed participants are shown. Press Refresh to try again." : "");
   }
   async function loadParticipants() {
     const btn = $("refreshBtn"), when = $("loadedAt");
     loadState = "loading"; if (btn) btn.disabled = true; renderPeople();
-    try { PEOPLE = await fetchFeed(); loadState = "ok"; loadedAt = new Date(); }
-    catch (e) { loadState = e && e.message === "not-configured" ? "off" : "error"; }
+    const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
+    regState = reg.state;
+    if (confirmed === null && reg.state === "error") loadState = "error";
+    else { PEOPLE = combine(confirmed || [], reg.list); loadState = "ok"; loadedAt = new Date(); }
     if (btn) btn.disabled = false;
     if (when) when.textContent = loadedAt ? "Last loaded at " + loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     renderPeople();
@@ -257,11 +295,11 @@
   }
   async function initHomeCount() {
     const el = $("homeCount"); if (!el) return;
-    try {
-      const n = (await fetchFeed()).length;   // only a complete live list is counted; otherwise the default text stays
-      el.textContent = n ? n + (n === 1 ? " person" : " people") + " listed so far, and the days they'll be here."
-                         : "See who's coming. Be among the first to register.";
-    } catch (e) { /* keep "Who's coming, and on which days" */ }
+    const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
+    if (confirmed === null || reg.state === "error") return;   // only count a complete list; otherwise keep the default text
+    const n = combine(confirmed, reg.list).length;
+    el.textContent = n ? n + (n === 1 ? " person" : " people") + " listed so far, and the days they'll be here."
+                       : "See who's coming. Be among the first to register.";
   }
 
   renderChrome();

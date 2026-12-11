@@ -14,6 +14,8 @@ Google Form ──► Responses sheet (private: emails, notes)
                                                    (only people who said "Yes" to being listed)
                                                         │
 GitHub Pages: participants.html ◄── reads it on every load ┘   (only consenting entries an organiser ticked Approved)
+                      ▲
+                      └── participants.csv: people the organisers confirmed personally (edited by hand)
 ```
 
 ## Files
@@ -30,6 +32,7 @@ GitHub Pages: participants.html ◄── reads it on every load ┘   (only con
 | `assets/config.js` | **Settings: the form link, the feed link, the contact email and the workshop days.** The only file you must edit. |
 | `assets/style.css` | Look of all pages (colours, fonts, layout). |
 | `assets/site.js` | Shared code: the menu and footer, the room board, the participant list. The menu items are in `PAGES` at the top. |
+| `participants.csv` | People the organisers confirmed personally (they don't need to register). Shown exactly as written; a form registration can never change or duplicate them. Edit it on GitHub. |
 | `tools/participant-feed.gs` | The Apps Script to paste into the responses sheet. Not used by the website itself. |
 
 ---
@@ -86,7 +89,7 @@ Open it in a browser: before anyone registers it shows `[]`.
 
 ### 5. GitHub repository and Pages
 1. On GitHub (on the account or organisation Marek chooses), **New repository** → name `post-processing-quantum-information` → **Public** → Create.
-2. **uploading an existing file** → drag in everything inside this folder (the six `.html` files, `README.md`,
+2. **uploading an existing file** → drag in everything inside this folder (the six `.html` files, `participants.csv`, `README.md`,
    and the `assets` and `tools` folders) → **Commit changes**. Check that `index.html` sits at the top level of the repository, not inside another folder.
 3. **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save.**
    After a minute or two the address appears at the top of that page:
@@ -118,7 +121,9 @@ participantsFeedUrl: "https://script.google.com/macros/s/.../exec", // from step
 | Mark someone as confirmed | Choose `Confirmed` (or `Organiser`) in their **Status** dropdown. Any other value shows as Registered. |
 | Take someone off the list | Untick **Approved** (or type `x` in **Hide**, or delete the row). |
 | Duplicate or fake entry | Leave it unapproved; nothing is merged by name, so it can't change anyone else's entry. |
-| List someone who hasn't registered | Ask them to fill in the form (this also records their consent), then approve it. |
+| List someone confirmed personally | Add a line to `participants.csv` on GitHub (pencil icon): `Name,Affiliation,Days,Interests,Status`. Put commas inside "quotes", days like `Mon 1 Mar; Wed 3 Mar`, Status `Confirmed` or `Organiser`. Check they are happy to be listed. |
+| Take someone confirmed off the list | Delete their line from `participants.csv`. |
+| A confirmed person also registers | Their registration is not shown (the `participants.csv` line wins). If they gave days or interests, copy them into their line. |
 | Publish without approval | In the script set `REQUIRE_APPROVAL = false` and deploy a new version. |
 | Close registration | In the form: Responses → turn off **Accepting responses**. Google then shows a "no longer accepting responses" page. |
 | Change the wording of a page | Open that page's `.html` file on GitHub → pencil icon → edit the text between the tags → **Commit changes**. |
