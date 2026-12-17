@@ -30,7 +30,7 @@ Google Form ──► Responses sheet (private: emails, notes)
 | `assets/config.js` | **Settings: form link, feed link, contact email, invitation email and workshop days.** |
 | `assets/style.css` | Look of all pages (colours, fonts, layout, cat positions). |
 | `assets/site.js` | Shared code: menu and footer, room helper, participant list and reCAPTCHA check. Menu items are in `PAGES` at the top. |
-| `assets/fonts/` | Bebas Neue (headings) and Oswald (text), both under the SIL Open Font License. |
+| `assets/fonts/` | Bebas Neue (headings) and Instrument Sans (text), both under the SIL Open Font License. The Oswald files are kept so the old text font can be switched back on in `assets/style.css`. |
 | `assets/cats/` | The cat mascots, including `quibby.png` (Quibby the Qat). |
 | `assets/nqs-middleware.jpg` | The Nanyang Quantum Middleware illustration in the NQS Group box on the home page. |
 | `assets/ppqi-banner.jpg`, `assets/ppqi-banner-768.jpg` | The home-page banner (full size and a small copy for phones). |
