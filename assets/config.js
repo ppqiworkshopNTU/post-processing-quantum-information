@@ -20,7 +20,7 @@ window.CONFIG = {
   // Google reCAPTCHA v2 checkbox: the SITE key (Key ID) from Google Cloud → Fraud Defense → Keys.
   // Only the site key goes here. The secret key goes into the Apps Script's Script Properties, never on GitHub.
   // While this is empty, the participant names stay hidden.
-  recaptchaSiteKey: "",
+  recaptchaSiteKey: "6LcKgkkuAAAAAKuDrnF1EzBzrXoyPKvQaG8zU37Q",
 
   // Workshop days. Each must start with the same three letters as the form's checkbox options
   // (the form says "Saturday", "Sunday", "Monday" …).
