@@ -5,6 +5,7 @@
   "use strict";
   const CONFIG = window.CONFIG || {};
   const DAYS = CONFIG.days || [];
+  const TUTORIAL_DAYS = CONFIG.tutorialDays || [];
   const $ = id => document.getElementById(id);
   const clean = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
 
@@ -58,12 +59,12 @@
     } catch (e) { return false; }
   }
 
-  /* ---------------- Contact email and the registration button ---------------- */
+  /* ---------------- Email addresses and the registration button ---------------- */
   function wireLinks() {
     document.querySelectorAll("[data-email]").forEach(a => { a.href = "mailto:" + CONFIG.contactEmail; a.textContent = CONFIG.contactEmail; });
-    /* "Register for free" buttons on the home page go straight to the form once it exists, otherwise to register.html */
-    if (CONFIG.registrationUrl) document.querySelectorAll("[data-form-link]").forEach(a => {
-      a.href = CONFIG.registrationUrl; a.target = "_blank"; a.rel = "noopener";
+    document.querySelectorAll("[data-invite-email]").forEach(a => {
+      const addr = CONFIG.invitationEmail || CONFIG.contactEmail;
+      a.href = "mailto:" + addr + "?subject=" + encodeURIComponent("PPQI 2027 invitation letter request"); a.textContent = addr;
     });
     /* Calendar link: once the site is online, put the website's address in the calendar entry's details */
     const cal = $("calLink");
@@ -72,12 +73,16 @@
       cal.href = cal.href.replace(/([?&]details=)([^&]*)/, (m, key, val) =>
         key + encodeURIComponent(decodeURIComponent(val) + "\n\nWebsite: " + site));
     }
+    /* "Register for Free" buttons go straight to the form once it exists, otherwise to register.html */
+    if (CONFIG.registrationUrl) document.querySelectorAll("[data-form-link]").forEach(a => {
+      a.href = CONFIG.registrationUrl; a.target = "_blank"; a.rel = "noopener";
+    });
     const btn = $("registerBtn");
     if (!btn) return;
     if (CONFIG.registrationUrl) {
       btn.href = CONFIG.registrationUrl; btn.target = "_blank"; btn.rel = "noopener";
     } else {
-      btn.classList.add("disabled"); btn.textContent = "Registration opens soon";
+      btn.classList.add("disabled"); btn.textContent = "Registration Opens Soon";
       btn.removeAttribute("href"); btn.setAttribute("aria-disabled", "true");
       const note = $("regNote");
       if (note) note.textContent = "The form isn't open yet. To hear when it opens, email the address below.";
@@ -85,24 +90,24 @@
   }
 
   /* ---------------- Room request helper (rooms.html) ----------------
-     Not a booking system: it only copies a ready-made request to paste in the workshop chat.
-     The grid on the Room 1 whiteboard is the official record of who has which room. */
-  const ROOMS = ["Room 1 (main hub)", "Room 2 (breakout)", "Room 3 (quiet focus)"];
-  const BLOCKS = ["10:15–12:30", "14:00–17:30", "17:30–19:00"];
+     Not a booking system: it only copies a ready-made request to paste in the workshop chat. */
+  const ROOMS = ["SPMS-TR+10 (Breakout)", "SPMS-TR+9 (Quiet Focus)"];
+  const BLOCKS = ["10:00–12:30", "14:00–16:00", "16:00–18:00"];
+  const WORK_DAYS = DAYS.filter(d => TUTORIAL_DAYS.indexOf(d) < 0);
   let boardDay = 0;
 
   function renderBoard() {
     const tabs = $("dayTabs"); tabs.replaceChildren();
-    DAYS.forEach((d, i) => {
+    WORK_DAYS.forEach((d, i) => {
       const b = document.createElement("button"); b.type = "button"; b.textContent = d;
       b.setAttribute("aria-pressed", String(i === boardDay));
       b.addEventListener("click", () => { boardDay = i; renderBoard(); });
       tabs.appendChild(b);
     });
     const body = $("boardBody"); body.replaceChildren();
-    const first = document.createElement("tr"); first.className = "all-row";
-    const t0 = document.createElement("td"); t0.textContent = "09:45–10:15";
-    const t1 = document.createElement("td"); t1.colSpan = 3; t1.textContent = "Room 1 · everyone · coffee and forming groups for the day";
+    const first = document.createElement("tr"); first.className = "tag-row";
+    const t0 = document.createElement("td"); t0.textContent = "09:30–10:00";
+    const t1 = document.createElement("td"); t1.colSpan = ROOMS.length; t1.textContent = "Lecture Theatre · everyone · decide together what to work on and form groups";
     first.append(t0, t1); body.appendChild(first);
     BLOCKS.forEach(blk => {
       const tr = document.createElement("tr");
@@ -110,12 +115,12 @@
       ROOMS.forEach(room => {
         const td = document.createElement("td");
         const btn = document.createElement("button"); btn.type = "button"; btn.className = "slot";
-        btn.textContent = "Copy room request";
-        btn.setAttribute("aria-label", "Copy a request for " + room + ", " + DAYS[boardDay] + ", " + blk);
+        btn.textContent = "Copy Room Request";
+        btn.setAttribute("aria-label", "Copy a request for " + room + ", " + WORK_DAYS[boardDay] + ", " + blk);
         btn.addEventListener("click", async () => {
-          const msg = "Room request: " + room + " · " + DAYS[boardDay] + " · " + blk + " · group: … · topic: …";
+          const msg = "Room request: " + room + " · " + WORK_DAYS[boardDay] + " · " + blk + " · group: … · topic: …";
           toast((await copyText(msg))
-            ? "Request copied. Post it in the workshop chat; the Room 1 whiteboard is the official record."
+            ? "Request copied. Post it in the workshop chat."
             : "Copy this into the workshop chat: " + msg);
         });
         td.appendChild(btn); tr.appendChild(td);
@@ -125,16 +130,13 @@
   }
   function initBoard() { if ($("boardBody")) renderBoard(); }
 
-  /* ---------------- Participant list (participants.html, and the count on the home page) ----------------
-     Two sources, never merged field by field:
-     1. participants.csv: people the organisers confirmed personally (edited by hand on GitHub). Always shown as written.
-     2. The live feed from the Google Sheet (Apps Script): registrations that agreed to be listed and that an organiser
-        ticked "Approved". Email addresses are never published.
-     A registration with the same name as someone in participants.csv is not shown, so it can never change their entry. */
+  /* ---------------- Participant list behind Google reCAPTCHA (participants.html) ----------------
+     The feed (Apps Script) always gives the numbers. Names come only after the visitor ticks reCAPTCHA and the
+     script confirms it with Google; it then hands out a pass that is kept for this browser tab (3 hours). */
   const RANK = { Organiser: 0, Confirmed: 1, Registered: 2 };
   const FEED_TIMEOUT_MS = 12000;
+  const PASS_KEY = "ppqi-pass";
 
-  /* Status must match exactly; anything else (e.g. "Unconfirmed") counts as Registered. */
   function statusOf(v) {
     const s = clean(v).toLowerCase();
     if (s === "organiser" || s === "organizer") return "Organiser";
@@ -145,89 +147,41 @@
     return { name: clean(p.name), affiliation: clean(p.affiliation), days: clean(p.days),
              interests: clean(p.interests), status: statusOf(p.status) };
   }
-  /* Keeps letters and digits of every script (Chinese, Japanese, Cyrillic…), ignores accents and case. */
+  /* For searching: keeps letters and digits of every script (Chinese, Japanese, Cyrillic…), ignores accents and case. */
   function searchKey(v) {
     return clean(v).toLowerCase().replace(/ł/g, "l").replace(/ø/g, "o").replace(/ß/g, "ss")
       .normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   }
-  const personKey = name => searchKey(name) || clean(name).toLowerCase();   // never empty for a real name
-
-  function parseCSV(text) {
-    const rows = []; let row = [], field = "", inQuotes = false;
-    text = String(text || "").replace(/^﻿/, "");
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (inQuotes) {
-        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
-        else field += c;
-      } else if (c === '"') inQuotes = true;
-      else if (c === ",") { row.push(field); field = ""; }
-      else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
-      else if (c !== "\r") field += c;
-    }
-    if (field !== "" || row.length) { row.push(field); rows.push(row); }
-    if (!rows.length) return [];
-    const head = rows[0].map(h => clean(h).toLowerCase());
-    const col = w => head.findIndex(h => h.includes(w));
-    const c = { name: col("name"), affiliation: col("affil"), days: col("day"), interests: col("interest"), status: col("status") };
-    const get = (r, i) => (i >= 0 && r[i] != null ? r[i] : "");
-    return rows.slice(1).map(r => ({ name: get(r, c.name), affiliation: get(r, c.affiliation), days: get(r, c.days),
-                                     interests: get(r, c.interests), status: get(r, c.status) }));
-  }
-  /* Feed: { participants: [publicly listed], total: all approved incl. private, dayCounts: {day: n} } (an array also works) */
-  function parseFeed(text) {
-    const t = String(text || "").trim();
-    if (!t) return { list: [], total: null, dayCounts: null };
-    const d = JSON.parse(t);
-    if (Array.isArray(d)) return { list: d, total: null, dayCounts: null };
-    return { list: (d && d.participants) || [], total: d && typeof d.total === "number" ? d.total : null, dayCounts: (d && d.dayCounts) || null };
-  }
   const splitDays = s => clean(s).split(/\s*[,;]\s*/).filter(Boolean);
   const hasDay = (p, label) => splitDays(p.days).some(d => d.slice(0, 3).toLowerCase() === label.slice(0, 3).toLowerCase());
+  const getPass = () => { try { return sessionStorage.getItem(PASS_KEY) || ""; } catch (e) { return ""; } };
+  const setPass = v => { try { v ? sessionStorage.setItem(PASS_KEY, v) : sessionStorage.removeItem(PASS_KEY); } catch (e) {} };
 
-  async function fetchWithTimeout(url) {
+  async function feed(params) {
+    if (!CONFIG.participantsFeedUrl) throw new Error("not-configured");
+    const url = CONFIG.participantsFeedUrl + (params ? (CONFIG.participantsFeedUrl.indexOf("?") < 0 ? "?" : "&") + new URLSearchParams(params) : "");
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), FEED_TIMEOUT_MS) : null;
     try {
       const r = await fetch(url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
       if (!r.ok) throw new Error("HTTP " + r.status);
-      return await r.text();
+      const d = JSON.parse((await r.text()) || "{}");
+      return d;
     } finally { if (timer) clearTimeout(timer); }
   }
-  async function loadConfirmedList() {   // participants.csv
-    try { return parseCSV(await fetchWithTimeout("participants.csv")).map(normalise).filter(p => p.name); }
-    catch (e) { return null; }
-  }
-  async function loadRegistrations() {   // live feed
-    if (!CONFIG.participantsFeedUrl) return { list: [], total: 0, dayCounts: null, state: "off" };
+  async function feedPost(params) {   // the reCAPTCHA token is long, so it goes in the request body
+    if (!CONFIG.participantsFeedUrl) throw new Error("not-configured");
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), FEED_TIMEOUT_MS) : null;
     try {
-      const f = parseFeed(await fetchWithTimeout(CONFIG.participantsFeedUrl));
-      const list = f.list.map(normalise).filter(p => p.name);
-      return { list: list, total: f.total == null ? list.length : f.total, dayCounts: f.dayCounts, state: "ok" };
-    } catch (e) { return { list: [], total: 0, dayCounts: null, state: "error" }; }
-  }
-  /* Totals count everyone: the confirmed list plus all approved registrations, including people who asked
-     not to be named. A registration with the same name as someone on the confirmed list is counted once. */
-  function totals(confirmed, reg) {
-    const keys = new Set(confirmed.map(p => personKey(p.name)));
-    const overlap = reg.list.filter(p => keys.has(personKey(p.name)));
-    const day = {};
-    DAYS.forEach(d => {
-      const fromReg = reg.dayCounts && typeof reg.dayCounts[d] === "number" ? reg.dayCounts[d] : reg.list.filter(p => hasDay(p, d)).length;
-      day[d] = confirmed.filter(p => hasDay(p, d)).length + fromReg - overlap.filter(p => hasDay(p, d)).length;
-    });
-    return { total: confirmed.length + reg.total - overlap.length, day: day,
-             hidden: Math.max(0, reg.total - reg.list.length),
-             noDays: confirmed.filter(p => !splitDays(p.days).length).length };
-  }
-  function combine(confirmed, registered) {
-    const taken = new Set(confirmed.map(p => personKey(p.name)));
-    const all = confirmed.concat(registered.filter(p => !taken.has(personKey(p.name))));
-    return all.map((p, i) => Object.assign(p, { order: i }))
-              .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
+      const r = await fetch(CONFIG.participantsFeedUrl, { method: "POST", body: new URLSearchParams(params), cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return JSON.parse((await r.text()) || "{}");
+    } finally { if (timer) clearTimeout(timer); }
   }
 
-  let PEOPLE = [], TOTALS = null, statusFilter = "all", loadState = "loading", regState = "ok", loadedAt = null;
+  const state = { counts: null, people: null, filter: "all", loadedAt: null, error: false };
+
   function cell(text, cls) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; return td; }
   function interestsBlock(text, extraClass) {
     const wrap = document.createElement("div"); wrap.className = "interests" + (extraClass ? " " + extraClass : "");
@@ -244,37 +198,76 @@
     }
     return wrap;
   }
-  function message(text, cls) {
-    const body = $("plist"); body.replaceChildren();
-    const tr = document.createElement("tr"); const td = cell(text, cls || "muted"); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr);
-  }
-  function renderPeople() {
-    const counts = $("dayCounts"); counts.replaceChildren();
+  function renderCounts() {
+    const counts = $("dayCounts"); if (!counts) return; counts.replaceChildren();
+    const c = state.counts;
     DAYS.forEach(d => {
       const s = document.createElement("span"); const b = document.createElement("b");
-      b.textContent = TOTALS ? String(TOTALS.day[d]) : "–";
+      const n = c && c.dayCounts ? Object.keys(c.dayCounts).filter(k => k.slice(0, 3).toLowerCase() === d.slice(0, 3).toLowerCase()).reduce((t, k) => t + (+c.dayCounts[k] || 0), 0) : null;
+      b.textContent = n == null ? "–" : String(n);
       s.append(d + ": ", b); counts.appendChild(s);
     });
-    $("daysNote").textContent = loadState !== "ok" || !TOTALS ? "" :
-      TOTALS.total + (TOTALS.total === 1 ? " participant" : " participants") + " so far" +
-      (TOTALS.hidden ? ", including " + TOTALS.hidden + " not listed by name at their request" : "") + "." +
-      (TOTALS.noDays ? " " + TOTALS.noDays + (TOTALS.noDays === 1 ? " hasn't" : " haven't") + " given their days yet." : "") +
-      (regState === "error" ? " New registrations couldn't be loaded, so these numbers may be too low." : "");
-
-    if (loadState === "loading") return message("Loading the participant list…");
-    if (loadState === "error") { $("pnote").textContent = ""; return message("The participant list couldn't be loaded just now. Press Refresh to try again."); }
-
+    const note = $("daysNote");
+    if (note) note.textContent = !c || typeof c.total !== "number" ? (state.error ? "The numbers couldn't be loaded just now. Press Refresh to try again." : "") :
+      c.total + (c.total === 1 ? " participant" : " participants") + " so far, counting confirmed participants and approved registrations" +
+      (c.hidden ? " (" + c.hidden + " not listed by name at their request)" : "") + ".";
+  }
+  /* ---- Google reCAPTCHA v2 checkbox, checked by the Apps Script ---- */
+  let captchaWidget = null, captchaLoading = false;
+  function loadCaptcha() {
+    const fb = $("captchaFeedback");
+    if (!CONFIG.recaptchaSiteKey) { if (fb) fb.textContent = "The participant list will open here soon."; return; }
+    if (captchaWidget !== null || captchaLoading) return;
+    captchaLoading = true;
+    window.ppqiCaptchaReady = renderCaptcha;
+    const s = document.createElement("script");
+    s.src = "https://www.google.com/recaptcha/api.js?onload=ppqiCaptchaReady&render=explicit";
+    s.async = true; s.defer = true;
+    s.onerror = () => { captchaLoading = false; if (fb) fb.textContent = "The check couldn't be loaded. Please reload the page."; };
+    document.head.appendChild(s);
+  }
+  function renderCaptcha() {
+    const box = $("captchaBox"); if (!box || captchaWidget !== null || !window.grecaptcha) return;
+    captchaWidget = window.grecaptcha.render(box, {
+      sitekey: CONFIG.recaptchaSiteKey,
+      size: box.clientWidth < 304 ? "compact" : "normal",
+      callback: verifyCaptcha,
+      "expired-callback": () => { $("captchaFeedback").textContent = "The check expired. Please tick the box again."; },
+      "error-callback": () => { $("captchaFeedback").textContent = "The check couldn't connect. Please try again."; }
+    });
+  }
+  function resetCaptcha() { try { if (captchaWidget !== null) window.grecaptcha.reset(captchaWidget); } catch (e) {} }
+  async function verifyCaptcha(token) {
+    const fb = $("captchaFeedback"); fb.textContent = "Checking…";
+    try {
+      const d = await feedPost({ captcha: token });
+      absorb(d); state.loadedAt = new Date();
+      fb.textContent = d.ok ? "" : "That check didn't go through. Please tick the box again.";
+      if (!d.ok) resetCaptcha();
+    } catch (e) { fb.textContent = "That didn't go through. Please tick the box again."; resetCaptcha(); }
+    renderCounts(); renderCheck(); renderPeople(); stamp();
+  }
+  function renderCheck() {
+    const box = $("qcheck"), list = $("listBox"); if (!box) return;
+    const unlocked = !!state.people;
+    box.hidden = unlocked; if (list) list.hidden = !unlocked;
+    if (!unlocked) loadCaptcha();
+  }
+  function renderPeople() {
+    const body = $("plist"); if (!body || !state.people) return;
     const q = searchKey($("q").value);
-    const shown = PEOPLE.filter(p =>
-      (statusFilter === "all" || (statusFilter === "confirmed" ? p.status !== "Registered" : p.status === "Registered")) &&
+    const all = state.people;
+    const shown = all.filter(p =>
+      (state.filter === "all" || (state.filter === "confirmed" ? p.status !== "Registered" : p.status === "Registered")) &&
       (!q || searchKey([p.name, p.affiliation, p.interests].join(" ")).includes(q)));
-    const body = $("plist"); body.replaceChildren();
-    if (!PEOPLE.length) message("No one is listed yet.");
+    body.replaceChildren();
+    const message = t => { const tr = document.createElement("tr"); const td = cell(t, "muted"); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); };
+    if (!all.length) message("No one is listed by name yet.");
     else if (!shown.length) message("No participants match this filter.");
     shown.forEach((p, i) => {
       const tr = document.createElement("tr");
       const nameTd = cell(p.name, "pname");
-      if (p.interests) nameTd.appendChild(interestsBlock(p.interests, "show-sm"));   // phones: interests under the name
+      if (p.interests) nameTd.appendChild(interestsBlock(p.interests, "show-sm"));
       const days = document.createElement("td");
       const ds = DAYS.filter(d => hasDay(p, d));
       if (ds.length) ds.forEach(d => { const c = document.createElement("span"); c.className = "chip"; c.textContent = d.slice(0, 3); days.appendChild(c); });
@@ -286,39 +279,52 @@
       tr.append(cell(String(i + 1), "hide-sm"), nameTd, cell(p.affiliation || "–", p.affiliation ? "" : "muted"), days, interests, st);
       body.appendChild(tr);
     });
-    $("pnote").textContent =
-      (PEOPLE.length ? "Showing " + shown.length + " of " + PEOPLE.length + " listed " + (PEOPLE.length === 1 ? "participant" : "participants") + "." : "") +
-      (regState === "error" ? " New registrations couldn't be loaded just now, so only confirmed participants are shown. Press Refresh to try again." : "");
+    $("pnote").textContent = all.length ? "Showing " + shown.length + " of " + all.length + " participants listed by name." : "";
+  }
+  function absorb(d) {
+    state.counts = { total: d.total, dayCounts: d.dayCounts, hidden: d.hidden };
+    if (d.ok && Array.isArray(d.participants)) {
+      state.people = d.participants.map(normalise).filter(p => p.name).map((p, i) => Object.assign(p, { order: i }))
+        .sort((a, b) => RANK[a.status] - RANK[b.status] || a.order - b.order);
+      if (d.pass) setPass(d.pass);
+    }
+  }
+  function stamp() {
+    const when = $("loadedAt");
+    if (when) when.textContent = state.loadedAt ? "Last loaded at " + state.loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   }
   async function loadParticipants() {
-    const btn = $("refreshBtn"), when = $("loadedAt");
-    loadState = "loading"; if (btn) btn.disabled = true; renderPeople();
-    const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
-    regState = reg.state;
-    if (confirmed === null && reg.state === "error") loadState = "error";
-    else { PEOPLE = combine(confirmed || [], reg.list); TOTALS = totals(confirmed || [], reg); loadState = "ok"; loadedAt = new Date(); }
+    const btn = $("refreshBtn"); if (btn) btn.disabled = true;
+    state.error = false;
+    try {
+      const pass = getPass();
+      const d = await feed(pass ? { pass: pass } : null);
+      if (pass && !d.ok) { setPass(""); state.people = null; resetCaptcha(); }
+      absorb(d); state.loadedAt = new Date();
+    } catch (e) { state.error = true; }
     if (btn) btn.disabled = false;
-    if (when) when.textContent = loadedAt ? "Last loaded at " + loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    renderPeople();
+    renderCounts(); renderCheck(); renderPeople(); stamp();
   }
   function initParticipants() {
     if (!$("plist")) return;
     $("q").addEventListener("input", renderPeople);
     $("statusFilter").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-      statusFilter = b.dataset.s;
+      state.filter = b.dataset.s;
       $("statusFilter").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
       renderPeople();
     }));
     const btn = $("refreshBtn"); if (btn) btn.addEventListener("click", loadParticipants);
+    renderCounts(); renderCheck();
     loadParticipants();
   }
   async function initHomeCount() {
     const el = $("homeCount"); if (!el) return;
-    const [confirmed, reg] = await Promise.all([loadConfirmedList(), loadRegistrations()]);
-    if (confirmed === null || reg.state === "error") return;   // only count a complete list; otherwise keep the default text
-    const n = totals(confirmed, reg).total;
-    el.textContent = n ? n + (n === 1 ? " participant" : " participants") + " so far, and the days they'll be here."
-                       : "See who's coming. Be among the first to register.";
+    try {
+      const d = await feed(null);   // numbers only
+      if (typeof d.total !== "number") return;
+      el.textContent = d.total ? d.total + (d.total === 1 ? " participant" : " participants") + " so far, and the days they'll be here."
+                               : "See who's coming. Be among the first to register.";
+    } catch (e) { /* keep the default text */ }
   }
 
   renderChrome();

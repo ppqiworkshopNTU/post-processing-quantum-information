@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Participants · PPQI 2027 · Post-processing quantum information</title>
-<meta name="description" content="Who is coming to the post-processing quantum information working week at NTU Singapore, and on which days.">
+<title>Participants · PPQI 2027 · Post-processing Quantum Information</title>
+<meta name="description" content="Who is coming to PPQI 2027 at NTU Singapore, and on which days.">
 <link rel="icon" href="data:,">
+<link rel="preload" href="assets/fonts/bebas-neue-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/oswald-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/config.js" defer></script>
 <script src="assets/site.js" defer></script>
@@ -15,35 +17,48 @@
 
 <header class="page-head">
   <div class="wrap">
-    <div class="eyebrow">PPQI 2027 · 1–5 March 2027 · Nanyang Technological University, Singapore</div>
+    <div class="eyebrow">PPQI 2027 · 27 February – 5 March 2027 · Nanyang Technological University, Singapore</div>
     <h1>Participants</h1>
-    <p class="sub">Confirmed participants and approved registrations. People who asked not to be listed by name are counted but not shown. Press <strong>Refresh</strong> to load the latest list.</p>
+    <p class="sub">Confirmed participants and approved registrations. To keep names away from bots, tick “I’m not a robot” to see the people who agreed to share their details.</p>
   </div>
 </header>
 
 <main>
 <section>
   <div class="wrap">
-    <h2>Participants each day</h2>
+    <h2>Participants Each Day</h2>
     <div class="daycounts" id="dayCounts" aria-label="Participants each day"></div>
     <p class="note" id="daysNote"></p>
-    <div class="controls">
-      <input id="q" type="search" placeholder="Filter by name, affiliation or interest…" aria-label="Filter participants">
-      <div class="pills" id="statusFilter" role="group" aria-label="Filter by status">
-        <button type="button" data-s="all" aria-pressed="true">All</button>
-        <button type="button" data-s="confirmed" aria-pressed="false">Confirmed</button>
-        <button type="button" data-s="registered" aria-pressed="false">Registered</button>
+
+    <div class="box qcheck has-cat-left" id="qcheck">
+      <img class="cat cat-scientist" src="assets/cats/cat-scientist.png" alt="" aria-hidden="true">
+      <h2>Quick Check</h2>
+      <p>To keep names away from bots, please confirm you’re human. The list then stays open in this tab for 3 hours.</p>
+      <div class="captcha" id="captchaBox"></div>
+      <p class="feedback" id="captchaFeedback" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="box has-cat-left-sm" id="listBox" style="margin-top:32px" hidden>
+      <img class="cat cat-curious" src="assets/cats/cat-curious.png" alt="" aria-hidden="true">
+      <h2>Who's Coming</h2>
+      <div class="controls">
+        <input id="q" type="search" placeholder="Filter by name, affiliation or interest…" aria-label="Filter participants">
+        <div class="pills" id="statusFilter" role="group" aria-label="Filter by status">
+          <button type="button" data-s="all" aria-pressed="true">All</button>
+          <button type="button" data-s="confirmed" aria-pressed="false">Confirmed</button>
+          <button type="button" data-s="registered" aria-pressed="false">Registered</button>
+        </div>
       </div>
-      <button type="button" class="refresh" id="refreshBtn">↻ Refresh</button>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th class="hide-sm">#</th><th>Participant</th><th>Affiliation</th><th>Days</th><th class="hide-sm">Research Interests</th><th>Status</th></tr></thead>
+        <tbody id="plist"></tbody>
+      </table>
+      </div>
+      <p class="note"><span id="pnote"></span></p>
     </div>
-    <div class="table-wrap">
-    <table>
-      <thead><tr><th class="hide-sm">#</th><th>Participant</th><th>Affiliation</th><th>Days</th><th class="hide-sm">Research interests</th><th>Status</th></tr></thead>
-      <tbody id="plist"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
-    </table>
-    </div>
-    <p class="note"><span id="pnote"></span> <span id="loadedAt"></span></p>
-    <p class="next"><a href="register.html">Not on the list yet? Register →</a></p>
+    <p class="note" style="margin-top:16px"><button type="button" class="refresh" id="refreshBtn">↻ Refresh</button> <span id="loadedAt"></span></p>
+    <p class="next"><a href="register.html">Not on the List Yet? Register →</a></p>
   </div>
 </section>
 </main>

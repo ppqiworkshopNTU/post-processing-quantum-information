@@ -11,8 +11,21 @@ window.CONFIG = {
   // Participant feed: the Apps Script web-app URL ending in /exec (see README).
   participantsFeedUrl: "https://script.google.com/macros/s/AKfycbyRHdkfEhywRvU79AMw_DtzWHzVwkBB-25j7wB3bHXLDJoZ-S0Y87VPteaNfD7Kwo9zig/exec",
 
-  contactEmail: "post-processing-quantum-information-GROUP@e.ntu.edu.sg",
+  // Contact address shown on the website (footer and Register page).
+  contactEmail: "ppqiworkshop@gmail.com",
 
-  // Workshop days. Each must start with the same three letters as the form's checkbox options.
-  days: ["Mon 1 Mar", "Tue 2 Mar", "Wed 3 Mar", "Thu 4 Mar", "Fri 5 Mar"]
+  // Invitation-letter requests.
+  invitationEmail: "ppqiworkshop@gmail.com",
+
+  // Google reCAPTCHA v2 checkbox: the SITE key (Key ID) from Google Cloud → Fraud Defense → Keys.
+  // Only the site key goes here. The secret key goes into the Apps Script's Script Properties, never on GitHub.
+  // While this is empty, the participant names stay hidden.
+  recaptchaSiteKey: "",
+
+  // Workshop days. Each must start with the same three letters as the form's checkbox options
+  // (the form says "Saturday", "Sunday", "Monday" …).
+  days: ["Sat 27 Feb", "Sun 28 Feb", "Mon 1 Mar", "Tue 2 Mar", "Wed 3 Mar", "Thu 4 Mar", "Fri 5 Mar"],
+
+  // Tutorial days (lectures). The room request helper only shows the other days.
+  tutorialDays: ["Sat 27 Feb", "Sun 28 Feb"]
 };

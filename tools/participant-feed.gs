@@ -1,10 +1,12 @@
 /**
- * PPQI 2027 registration script (version 3).
+ * PPQI 2027 registration script (version 4.1: 27 Feb – 5 Mar, Google reCAPTCHA before names).
  *
  * Where it goes: the Google Sheet that holds the form responses (signed in as ppqiworkshop@gmail.com)
  * → Extensions → Apps Script → replace everything in Code.gs with this file → Save.
  * Then run setup() once (choose "setup" next to ▶ Run, click Run, allow the permissions), and publish a new
  * version of the web app: Deploy → Manage deployments → ✏️ → Version: New version → Deploy.
+ * reCAPTCHA secret key: Project Settings (⚙) → Script Properties → Add script property
+ * → Property RECAPTCHA_SECRET, Value: the secret key → Save. Never put the secret key in this file or on GitHub.
  *
  * What happens:
  *  1. Someone registers (On form submit):
@@ -17,8 +19,10 @@
  *     - the person gets a confirmation email with a link where they can change ONLY the days they attend,
  *     - they are counted as a participant; their name is shown on the website only if they agreed,
  *     - the organisers get no email.
- *  3. The website reads doGet(): the publicly listed approved people (name, affiliation, days, interests, status),
- *     plus the total number of approved participants and how many come each day. Emails are never published.
+ *  3. The website reads doGet(): always the total number of participants and how many come each day
+ *     (confirmed list in participants.csv + approved registrations, private ones included). Names
+ *     (confirmed list + approved registrations who agreed to be listed) only after the visitor passes
+ *     Google reCAPTCHA, checked here with the secret key; that earns a pass valid for 3 hours. Emails are never published.
  *
  * Sheet columns are found by words in their header: "name", "affiliation", "days", "interest", "public",
  * "email", "status", "approv", "hide", "confirmation" (Confirmation sent) and "token" (Edit token).
@@ -27,14 +31,31 @@
 
 const SHEET_NAME = 'Form Responses 1';
 const ORGANISER_EMAILS = [
-  'ppqiworkshop@gmail.com',
-  'post-processing-quantum-information-GROUP@e.ntu.edu.sg'
+  'ppqiworkshop@gmail.com'
 ];
 const SITE_URL = 'https://ppqiworkshopntu.github.io/post-processing-quantum-information/';
 const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyRHdkfEhywRvU79AMw_DtzWHzVwkBB-25j7wB3bHXLDJoZ-S0Y87VPteaNfD7Kwo9zig/exec';
-const DAYS = ['Mon 1 Mar', 'Tue 2 Mar', 'Wed 3 Mar', 'Thu 4 Mar', 'Fri 5 Mar'];   // same labels as the form
+// Workshop days. "site" must match days in assets/config.js; "form" is the option text in the Google Form.
+// Days are matched by their first three letters, so "Monday", "Mon 1 Mar" and "Monday 1 March" all count as Monday.
+const DAYS = [
+  { site: 'Sat 27 Feb', form: 'Saturday', long: 'Saturday 27 February' },
+  { site: 'Sun 28 Feb', form: 'Sunday',   long: 'Sunday 28 February' },
+  { site: 'Mon 1 Mar', form: 'Monday',    long: 'Monday 1 March' },
+  { site: 'Tue 2 Mar', form: 'Tuesday',   long: 'Tuesday 2 March' },
+  { site: 'Wed 3 Mar', form: 'Wednesday', long: 'Wednesday 3 March' },
+  { site: 'Thu 4 Mar', form: 'Thursday',  long: 'Thursday 4 March' },
+  { site: 'Fri 5 Mar', form: 'Friday',    long: 'Friday 5 March' }
+];
+const dayParts = text => String(text || '').split(/\s*[,;]\s*/).map(p => p.trim()).filter(Boolean);
+const hasDay = (text, day) => dayParts(text).some(p => p.slice(0, 3).toLowerCase() === day.form.slice(0, 3).toLowerCase());
+const prettyDays = text => DAYS.filter(d => hasDay(text, d)).map(d => d.long).join(', ');
 const STATUSES = ['Registered', 'Confirmed', 'Organiser'];
-const WORKSHOP = 'PPQI 2027 · Post-processing quantum information, 1–5 March 2027, Nanyang Technological University, Singapore';
+const WORKSHOP = 'PPQI 2027 · Post-processing quantum information, 27 February – 5 March 2027, Nanyang Technological University, Singapore';
+
+// Google reCAPTCHA: the secret key lives in Script Properties (RECAPTCHA_SECRET), never in this file.
+// Only tokens solved on these websites are accepted.
+const RECAPTCHA_HOSTS = ['ppqiworkshopntu.github.io'];
+const PASS_HOURS = 3;
 
 /* ======================= helpers ======================= */
 function responsesSheet() {
@@ -80,15 +101,40 @@ function ensureColumns(sheet) {   // adds Status, Approved, Hide, Confirmation s
   });
   return col;
 }
-function confirmedListNames() {   // names in the website's participants.csv (people confirmed personally)
-  try {
-    const text = UrlFetchApp.fetch(SITE_URL + 'participants.csv', { muteHttpExceptions: true }).getContentText();
-    return text.split(/\r?\n/).slice(1).map(line => {
-      const m = line.match(/^\s*"((?:[^"]|"")*)"|^([^,]*)/);
-      return nameKey(m ? (m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2]) : '');
-    }).filter(Boolean);
-  } catch (err) { return []; }
+function parseCsv(text) {   // participants.csv: Name,Affiliation,Days,Interests,Status
+  const rows = []; let row = [], field = '', q = false;
+  text = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  if (!rows.length) return [];
+  const head = rows[0].map(h => String(h).trim().toLowerCase());
+  const at = w => head.findIndex(h => h.includes(w));
+  const c = { name: at('name'), affiliation: at('affil'), days: at('day'), interests: at('interest'), status: at('status') };
+  return rows.slice(1).map(r => ({
+    name: cellOf(r, c.name), affiliation: cellOf(r, c.affiliation), days: cellOf(r, c.days),
+    interests: cellOf(r, c.interests), status: statusOf(cellOf(r, c.status))
+  })).filter(p => p.name);
 }
+function confirmedList() {   // people the organisers confirmed personally (participants.csv on the website)
+  const cache = CacheService.getScriptCache();
+  let text = cache.get('csv');
+  if (text === null) {
+    try {
+      const r = UrlFetchApp.fetch(SITE_URL + 'participants.csv', { muteHttpExceptions: true });
+      text = r.getResponseCode() === 200 ? r.getContentText('UTF-8') : '';
+    } catch (err) { text = ''; }
+    cache.put('csv', text, 600);   // re-read at most every 10 minutes
+  }
+  return parseCsv(text);
+}
+function confirmedListNames() { return confirmedList().map(p => nameKey(p.name)); }
 
 /* ======================= 1. someone registers ======================= */
 function onRegistration(e) {
@@ -132,7 +178,7 @@ function onRegistration(e) {
     const told = send(email, 'PPQI 2027: we received your registration',
       'Dear ' + name + ',\n\nThank you for registering for ' + WORKSHOP + '.\n\n' +
       'Your registration is waiting for approval by the organisers. You will receive a confirmation email once it is approved.\n\n' +
-      'Days you selected: ' + (days || 'none') + '\n' +
+      'Days you selected: ' + (prettyDays(days) || 'none') + '\n' +
       (wantsListing ? 'You asked to be shown on the public participant list.\n'
                     : 'You asked not to be shown on the public participant list. You will still be counted as a participant.\n') +
       '\nBest regards,\nPPQI 2027 organisers\n' + SITE_URL);
@@ -189,7 +235,7 @@ function sendConfirmations(fromRow, toRow) {
       const name = cellOf(row, col.name) || 'Participant';
       const ok = send(email, 'PPQI 2027: your registration is confirmed',
         'Dear ' + name + ',\n\nYour registration for ' + WORKSHOP + ' is confirmed.\n\n' +
-        'Days you will attend: ' + (cellOf(row, col.days) || 'not given yet') + '\n\n' +
+        'Days you will attend: ' + (prettyDays(cellOf(row, col.days)) || 'not given yet') + '\n\n' +
         (isYes(cellOf(row, col.consent))
           ? 'Your name is shown on the participant list: ' + SITE_URL + 'participants.html\n\n'
           : 'As you asked, your name is not shown on the public participant list. You are counted as a participant.\n\n') +
@@ -206,21 +252,58 @@ function sendPendingConfirmations() {   // menu: PPQI → Send pending confirmat
   try { SpreadsheetApp.getUi().alert(n + ' confirmation email(s) sent.'); } catch (err) { Logger.log(n + ' sent'); }
 }
 
-/* ======================= 3. website feed and the "change your days" page ======================= */
-function doGet(e) {
-  if (e && e.parameter && e.parameter.edit) return daysPage(String(e.parameter.edit));
+/* ======================= 3. website feed, reCAPTCHA check and the "change your days" page ======================= */
+function feedData() {
   const sheet = responsesSheet(), col = columns(sheet);
   const rows = sheet.getLastRow() > 1 ? sheet.getDataRange().getDisplayValues().slice(1) : [];
   const approved = rows.filter(r => cellOf(r, col.name) && isTicked(cellOf(r, col.approved)) && !cellOf(r, col.hide));
+  const confirmed = confirmedList();
+  const onList = {}; confirmed.forEach(p => { onList[nameKey(p.name)] = true; });
+  const regs = approved.filter(r => !onList[nameKey(cellOf(r, col.name))]);   // someone on both lists counts once
+  const listed = regs.filter(r => isYes(cellOf(r, col.consent)));
+  const allDays = confirmed.map(p => p.days).concat(regs.map(r => cellOf(r, col.days)));
   const dayCounts = {};
-  DAYS.forEach(d => { dayCounts[d] = approved.filter(r => cellOf(r, col.days).indexOf(d) >= 0).length; });
-  const participants = approved.filter(r => isYes(cellOf(r, col.consent))).map(r => ({
+  DAYS.forEach(d => { dayCounts[d.site] = allDays.filter(t => hasDay(t, d)).length; });
+  const participants = confirmed.concat(listed.map(r => ({
     name: cellOf(r, col.name), affiliation: cellOf(r, col.affiliation), days: cellOf(r, col.days),
     interests: cellOf(r, col.interests), status: statusOf(cellOf(r, col.status))
-  }));
-  return ContentService.createTextOutput(JSON.stringify({ participants: participants, total: approved.length, dayCounts: dayCounts }))
-    .setMimeType(ContentService.MimeType.JSON);
+  })));
+  return { participants: participants, total: confirmed.length + regs.length, dayCounts: dayCounts, hidden: regs.length - listed.length };
 }
+function verifyRecaptcha(token) {   // true only if Google confirms a fresh token solved on our website
+  const secret = PropertiesService.getScriptProperties().getProperty('RECAPTCHA_SECRET');
+  if (!secret || !token) return false;
+  try {
+    const r = UrlFetchApp.fetch('https://www.google.com/recaptcha/api/siteverify', {
+      method: 'post', payload: { secret: secret, response: String(token) }, muteHttpExceptions: true
+    });
+    const v = JSON.parse(r.getContentText() || '{}');
+    return v.success === true && RECAPTCHA_HOSTS.indexOf(String(v.hostname || '')) >= 0;
+  } catch (err) { return false; }
+}
+function feedResponse(p) {
+  const cache = CacheService.getScriptCache();
+  const data = feedData();
+  const out = { total: data.total, dayCounts: data.dayCounts, hidden: data.hidden, ok: false };
+  let pass = '';
+  if (p.captcha) {
+    if (verifyRecaptcha(p.captcha)) { pass = newToken(); cache.put('qp_' + pass, '1', PASS_HOURS * 3600); }
+    else out.error = 'captcha';
+  } else if (p.pass && /^[a-f0-9]{32}$/i.test(String(p.pass)) && cache.get('qp_' + p.pass)) {
+    pass = String(p.pass);
+  }
+  if (pass) { out.ok = true; out.pass = pass; out.participants = data.participants; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.edit) return daysPage(String(p.edit));
+  return feedResponse(p);
+}
+function doPost(e) {   // the website sends the reCAPTCHA token here
+  return feedResponse((e && e.parameter) || {});
+}
+
 function findByToken(token) {
   if (!/^[a-f0-9]{32}$/i.test(token)) return null;
   const sheet = responsesSheet(), col = columns(sheet);
@@ -244,7 +327,7 @@ function daysPage(token) {
     const current = cellOf(found.row, found.col.days);
     body = '<h1>Change your days</h1><p>' + esc(cellOf(found.row, found.col.name)) +
       ', tick the days you will attend PPQI 2027 and press Save. Nothing else in your registration changes.</p><form id="f">' +
-      DAYS.map(d => '<label><input type="checkbox" name="d" value="' + esc(d) + '"' + (current.indexOf(d) >= 0 ? ' checked' : '') + '> ' + esc(d) + '</label>').join('') +
+      DAYS.map(d => '<label><input type="checkbox" name="d" value="' + esc(d.form) + '"' + (hasDay(current, d) ? ' checked' : '') + '> ' + esc(d.long) + '</label>').join('') +
       '<button type="submit" id="b">Save</button></form><p id="m" role="status"></p>' +
       '<script>document.getElementById("f").addEventListener("submit",function(ev){ev.preventDefault();' +
       'var days=[].slice.call(document.querySelectorAll("input[name=d]:checked")).map(function(x){return x.value;});' +
@@ -260,7 +343,7 @@ function daysPage(token) {
     'label{display:block;padding:10px 12px;border:1px solid #e2def5;border-radius:8px;margin:8px 0;cursor:pointer}' +
     'button{margin-top:12px;background:#9d2d5f;color:#fff;border:0;border-radius:8px;padding:11px 22px;font:inherit;font-weight:600;cursor:pointer}' +
     'button:disabled{opacity:.6}#m{font-weight:600;color:#0e215e}</style></head><body><main>' +
-    '<div class="k">PPQI 2027 · 1–5 March 2027 · NTU Singapore</div>' + body + '</main></body></html>';
+    '<div class="k">PPQI 2027 · 27 February – 5 March 2027 · NTU Singapore</div>' + body + '</main></body></html>';
   return HtmlService.createHtmlOutput(html).setTitle('PPQI 2027 · Change your days')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -269,10 +352,10 @@ function saveDays(token, days) {   // called from the "change your days" page
   try {
     const found = findByToken(String(token || ''));
     if (!found) return { ok: false, message: 'This link is not valid any more. Please contact the organisers.' };
-    const chosen = DAYS.filter(d => (days || []).indexOf(d) >= 0);
+    const chosen = DAYS.filter(d => (days || []).indexOf(d.form) >= 0);
     if (!chosen.length) return { ok: false, message: 'Please tick at least one day.' };
-    setCell(found.sheet, found.rowNumber, found.col.days, chosen.join(', '));
-    return { ok: true, days: chosen.join(', ') };
+    setCell(found.sheet, found.rowNumber, found.col.days, chosen.map(d => d.form).join(', '));   // same wording as the form
+    return { ok: true, days: chosen.map(d => d.long).join(', ') };
   } finally { lock.releaseLock(); }
 }
 
